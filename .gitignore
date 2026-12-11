@@ -1,0 +1,15 @@
+# Binarios de Go
+go-processor/go-processor
+go-processor/go-processor.exe
+
+# Build de Maven
+java-ingest/target/
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# OS
+.DS_Store
+Thumbs.db
