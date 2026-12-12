@@ -1,0 +1,90 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: slo-recording-rules
+  namespace: monitoring
+  labels:
+    release: monitoring
+spec:
+  groups:
+    - name: slo-java-ingest
+      interval: 30s
+      rules:
+        # SLI 1: disponibilidad (requests con status < 500)
+        - record: sli:java_ingest_disponibilidad:ratio
+          expr: |
+            sum(rate(http_server_requests_seconds_count{job="java-ingest",status!~"5.."}[5m]))
+            /
+            sum(rate(http_server_requests_seconds_count{job="java-ingest"}[5m]))
+        # SLI 2: latencia (requests < 500ms)
+        # OJO: Spring Boot con percentiles-histogram NO genera le="0.5".
+        # El bucket más cercano es 0.536870911 (~537ms).
+        - record: sli:java_ingest_latencia:ratio
+          expr: |
+            sum(rate(http_server_requests_seconds_bucket{job="java-ingest",le="0.536870911"}[5m]))
+            /
+            sum(rate(http_server_requests_seconds_count{job="java-ingest"}[5m]))
+        # Burn-rate de disponibilidad (SLO 99.9% -> 0.999)
+        # burn_rate = (1 - SLI) / (1 - SLO)
+        - record: slo:java_ingest_disponibilidad:burn_rate5m
+          expr: |
+            (1 - sli:java_ingest_disponibilidad:ratio) / (1 - 0.999)
+        - record: slo:java_ingest_disponibilidad:burn_rate1h
+          expr: |
+            (1 - (
+              sum(rate(http_server_requests_seconds_count{job="java-ingest",status!~"5.."}[1h]))
+              /
+              sum(rate(http_server_requests_seconds_count{job="java-ingest"}[1h]))
+            )) / (1 - 0.999)
+        - record: slo:java_ingest_disponibilidad:burn_rate6h
+          expr: |
+            (1 - (
+              sum(rate(http_server_requests_seconds_count{job="java-ingest",status!~"5.."}[6h]))
+              /
+              sum(rate(http_server_requests_seconds_count{job="java-ingest"}[6h]))
+            )) / (1 - 0.999)
+        # Burn-rate de latencia (SLO 99% -> 0.99)
+        - record: slo:java_ingest_latencia:burn_rate5m
+          expr: |
+            (1 - sli:java_ingest_latencia:ratio) / (1 - 0.99)
+        - record: slo:java_ingest_latencia:burn_rate1h
+          expr: |
+            (1 - (
+              sum(rate(http_server_requests_seconds_bucket{job="java-ingest",le="0.536870911"}[1h]))
+              /
+              sum(rate(http_server_requests_seconds_count{job="java-ingest"}[1h]))
+            )) / (1 - 0.99)
+        - record: slo:java_ingest_latencia:burn_rate6h
+          expr: |
+            (1 - (
+              sum(rate(http_server_requests_seconds_bucket{job="java-ingest",le="0.536870911"}[6h]))
+              /
+              sum(rate(http_server_requests_seconds_count{job="java-ingest"}[6h]))
+            )) / (1 - 0.99)
+    - name: slo-go-processor
+      interval: 30s
+      rules:
+        # SLI 3: eventos procesados OK vs totales
+        - record: sli:go_processor_eventos:ratio
+          expr: |
+            sum(rate(eventos_procesados_total{job="go-processor"}[5m]))
+            /
+            (sum(rate(eventos_procesados_total{job="go-processor"}[5m])) + sum(rate(eventos_fallidos_total{job="go-processor"}[5m])))
+        # Burn-rate de eventos (SLO 99% -> 0.99)
+        - record: slo:go_processor_eventos:burn_rate5m
+          expr: |
+            (1 - sli:go_processor_eventos:ratio) / (1 - 0.99)
+        - record: slo:go_processor_eventos:burn_rate1h
+          expr: |
+            (1 - (
+              sum(rate(eventos_procesados_total{job="go-processor"}[1h]))
+              /
+              (sum(rate(eventos_procesados_total{job="go-processor"}[1h])) + sum(rate(eventos_fallidos_total{job="go-processor"}[1h])))
+            )) / (1 - 0.99)
+        - record: slo:go_processor_eventos:burn_rate6h
+          expr: |
+            (1 - (
+              sum(rate(eventos_procesados_total{job="go-processor"}[6h]))
+              /
+              (sum(rate(eventos_procesados_total{job="go-processor"}[6h])) + sum(rate(eventos_fallidos_total{job="go-processor"}[6h])))
+            )) / (1 - 0.99)
